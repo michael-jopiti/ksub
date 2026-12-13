@@ -1,0 +1,83 @@
+---
+source: tests/snapshots.rs
+expression: "render(&name, &src)"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    ksub/job-name: inplace
+    ksub/output: /shared/logs/inplace_inplace-ab12.out
+    ksub/script: /shared/mike/proj/in_place.sh
+  labels:
+    ksub/name: inplace
+    ksub/user: mike
+  name: inplace-ab12
+  namespace: default
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        ksub/name: inplace
+        ksub/user: mike
+    spec:
+      containers:
+      - command:
+        - bash
+        - -c
+        - |
+          set -o pipefail
+          mkdir -p "$TMPDIR"
+          out='/shared/logs/inplace_inplace-ab12.out'
+          mkdir -p "$(dirname "$out")"
+          bash '/shared/mike/proj/in_place.sh' "$@" 2>&1 | tee -a "$out"
+        - ksub
+        - --flag
+        - two words
+        env:
+        - name: SLURM_JOB_ID
+          value: inplace-ab12
+        - name: SLURM_JOB_NAME
+          value: inplace
+        - name: SLURM_CPUS_PER_TASK
+          value: '1'
+        - name: SLURM_SUBMIT_DIR
+          value: /shared/mike/proj
+        - name: TMPDIR
+          value: /scratch/$(SLURM_JOB_ID)
+        - name: SLURMD_NODENAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        image: ubuntu:26.04
+        name: main
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /shared
+          name: mount-0
+        - mountPath: /scratch
+          name: mount-1
+        workingDir: /shared/mike/proj
+      nodeSelector:
+        kubernetes.io/hostname: hp-pc
+      restartPolicy: Never
+      securityContext:
+        runAsGroup: 1000
+        runAsUser: 1000
+      volumes:
+      - hostPath:
+          path: /shared
+          type: Directory
+        name: mount-0
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: mount-1
+  ttlSecondsAfterFinished: 604800

@@ -1,0 +1,125 @@
+---
+source: tests/snapshots.rs
+expression: "render(&name, &src)"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    ksub/array-ids: 1,3,5,6,7
+    ksub/error: /shared/logs/out/sparse_sparse-ab12_%a.err
+    ksub/job-name: sparse
+    ksub/output: /shared/logs/out/sparse_sparse-ab12_%a_%N.out
+    ksub/script: /shared/mike/proj/array_sparse.sh
+  labels:
+    ksub/name: sparse
+    ksub/user: mike
+  name: sparse-ab12
+  namespace: default
+spec:
+  backoffLimit: 0
+  completionMode: Indexed
+  completions: 5
+  parallelism: 5
+  template:
+    metadata:
+      labels:
+        ksub/name: sparse
+        ksub/user: mike
+    spec:
+      containers:
+      - command:
+        - bash
+        - -c
+        - |
+          set -o pipefail
+          mkdir -p "$TMPDIR"
+          IFS=, read -ra _ids <<<"$KSUB_ARRAY_IDS"
+          export SLURM_ARRAY_TASK_ID=${_ids[$JOB_COMPLETION_INDEX]}
+          out='/shared/logs/out/sparse_sparse-ab12_'"${SLURM_ARRAY_TASK_ID:-0}"'_'"${SLURMD_NODENAME}"'.out'
+          mkdir -p "$(dirname "$out")"
+          err='/shared/logs/out/sparse_sparse-ab12_'"${SLURM_ARRAY_TASK_ID:-0}"'.err'
+          mkdir -p "$(dirname "$err")"
+          ( bash /ksub/job.sh "$@" 2>&1 1>&3 | tee -a "$err" >&2 ) 3>&1 | tee -a "$out"
+        - ksub
+        - --flag
+        - two words
+        env:
+        - name: SLURM_JOB_ID
+          value: sparse-ab12
+        - name: SLURM_JOB_NAME
+          value: sparse
+        - name: SLURM_CPUS_PER_TASK
+          value: '1'
+        - name: SLURM_SUBMIT_DIR
+          value: /shared/mike/proj
+        - name: TMPDIR
+          value: /scratch/$(SLURM_JOB_ID)
+        - name: SLURMD_NODENAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: SLURM_ARRAY_JOB_ID
+          value: sparse-ab12
+        - name: SLURM_ARRAY_TASK_COUNT
+          value: '5'
+        - name: SLURM_ARRAY_TASK_MIN
+          value: '1'
+        - name: SLURM_ARRAY_TASK_MAX
+          value: '7'
+        - name: KSUB_ARRAY_IDS
+          value: 1,3,5,6,7
+        image: ubuntu:26.04
+        name: main
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /shared
+          name: mount-0
+        - mountPath: /scratch
+          name: mount-1
+        - mountPath: /ksub
+          name: script
+          readOnly: true
+        workingDir: /shared/mike/proj/work
+      restartPolicy: Never
+      securityContext:
+        runAsGroup: 1000
+        runAsUser: 1000
+      volumes:
+      - hostPath:
+          path: /shared
+          type: Directory
+        name: mount-0
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: mount-1
+      - configMap:
+          name: sparse-ab12-script
+        name: script
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  job.sh: |
+    #!/bin/bash
+    #SBATCH -J sparse
+    #SBATCH --array=1,3,5-7
+    #SBATCH -o out/%x_%A_%a_%N.out
+    #SBATCH -e out/%x_%A_%a.err
+    #SBATCH -D work
+
+    echo "task $SLURM_ARRAY_TASK_ID"
+metadata:
+  labels:
+    ksub/name: sparse
+    ksub/user: mike
+  name: sparse-ab12-script
+  namespace: default

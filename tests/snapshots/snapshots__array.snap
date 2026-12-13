@@ -1,0 +1,118 @@
+---
+source: tests/snapshots.rs
+expression: "render(&name, &src)"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    ksub/job-name: sweep
+    ksub/output: /shared/logs/sweep_sweep-ab12_%a.out
+    ksub/script: /shared/mike/proj/array.sh
+  labels:
+    ksub/name: sweep
+    ksub/user: mike
+  name: sweep-ab12
+  namespace: default
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  completionMode: Indexed
+  completions: 10
+  parallelism: 3
+  template:
+    metadata:
+      labels:
+        ksub/name: sweep
+        ksub/user: mike
+    spec:
+      containers:
+      - command:
+        - bash
+        - -c
+        - |
+          set -o pipefail
+          mkdir -p "$TMPDIR"
+          export SLURM_ARRAY_TASK_ID=$JOB_COMPLETION_INDEX
+          out='/shared/logs/sweep_sweep-ab12_'"${SLURM_ARRAY_TASK_ID:-0}"'.out'
+          mkdir -p "$(dirname "$out")"
+          bash /ksub/job.sh "$@" 2>&1 | tee -a "$out"
+        - ksub
+        - --flag
+        - two words
+        env:
+        - name: SLURM_JOB_ID
+          value: sweep-ab12
+        - name: SLURM_JOB_NAME
+          value: sweep
+        - name: SLURM_CPUS_PER_TASK
+          value: '1'
+        - name: SLURM_SUBMIT_DIR
+          value: /shared/mike/proj
+        - name: TMPDIR
+          value: /scratch/$(SLURM_JOB_ID)
+        - name: SLURMD_NODENAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: SLURM_ARRAY_JOB_ID
+          value: sweep-ab12
+        - name: SLURM_ARRAY_TASK_COUNT
+          value: '10'
+        - name: SLURM_ARRAY_TASK_MIN
+          value: '0'
+        - name: SLURM_ARRAY_TASK_MAX
+          value: '9'
+        image: ubuntu:26.04
+        name: main
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /shared
+          name: mount-0
+        - mountPath: /scratch
+          name: mount-1
+        - mountPath: /ksub
+          name: script
+          readOnly: true
+        workingDir: /shared/mike/proj
+      restartPolicy: Never
+      securityContext:
+        runAsGroup: 1000
+        runAsUser: 1000
+      volumes:
+      - hostPath:
+          path: /shared
+          type: Directory
+        name: mount-0
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: mount-1
+      - configMap:
+          name: sweep-ab12-script
+        name: script
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  job.sh: |
+    #!/bin/bash
+    #SBATCH -J sweep
+    #SBATCH -a 0-9%3
+    #SBATCH -t 30
+    #SBATCH -c 1
+
+    echo "task $SLURM_ARRAY_TASK_ID"
+metadata:
+  labels:
+    ksub/name: sweep
+    ksub/user: mike
+  name: sweep-ab12-script
+  namespace: default

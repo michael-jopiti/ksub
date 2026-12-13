@@ -1,0 +1,121 @@
+---
+source: tests/snapshots.rs
+expression: "render(&name, &src)"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    ksub/job-name: train model
+    ksub/output: /shared/logs/train_train-model-ab12.out
+    ksub/script: /shared/mike/proj/ubelix.sh
+  labels:
+    ksub/name: train_model
+    ksub/user: mike
+  name: train-model-ab12
+  namespace: default
+spec:
+  activeDeadlineSeconds: 129600
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        ksub/name: train_model
+        ksub/user: mike
+    spec:
+      containers:
+      - command:
+        - bash
+        - -c
+        - |
+          set -o pipefail
+          mkdir -p "$TMPDIR"
+          out='/shared/logs/train_train-model-ab12.out'
+          mkdir -p "$(dirname "$out")"
+          bash /ksub/job.sh "$@" 2>&1 | tee -a "$out"
+        - ksub
+        - --flag
+        - two words
+        env:
+        - name: SLURM_JOB_ID
+          value: train-model-ab12
+        - name: SLURM_JOB_NAME
+          value: train model
+        - name: SLURM_CPUS_PER_TASK
+          value: '4'
+        - name: SLURM_SUBMIT_DIR
+          value: /shared/mike/proj
+        - name: TMPDIR
+          value: /scratch/$(SLURM_JOB_ID)
+        - name: SLURMD_NODENAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: MYVAR
+          value: from-env
+        - name: OTHER
+          value: value$$(x)
+        image: ubuntu:26.04
+        name: main
+        resources:
+          limits:
+            cpu: '4'
+            memory: 8Gi
+          requests:
+            cpu: '4'
+            memory: 8Gi
+        volumeMounts:
+        - mountPath: /shared
+          name: mount-0
+        - mountPath: /scratch
+          name: mount-1
+        - mountPath: /ksub
+          name: script
+          readOnly: true
+        workingDir: /shared/mike/proj
+      restartPolicy: Never
+      securityContext:
+        runAsGroup: 1000
+        runAsUser: 1000
+      volumes:
+      - hostPath:
+          path: /shared
+          type: Directory
+        name: mount-0
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: mount-1
+      - configMap:
+          name: train-model-ab12-script
+        name: script
+  ttlSecondsAfterFinished: 604800
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  job.sh: |
+    #!/bin/bash
+    #SBATCH --mail-user=user@students.unibe.ch
+    #SBATCH --mail-type=end,fail
+    #SBATCH --job-name="train model"
+    #SBATCH --time=1-12:00:00
+    #SBATCH --mem-per-cpu=2G
+    #SBATCH --cpus-per-task=4
+    #SBATCH --partition=epyc2
+    #SBATCH --account=ws_example
+    #SBATCH --qos=job_cpu
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --output=train_%j.out   # per-job log
+    #SBATCH --export=MYVAR,OTHER=value$(x)
+
+    module load Python
+    cd "$SLURM_SUBMIT_DIR"
+    python train.py
+metadata:
+  labels:
+    ksub/name: train_model
+    ksub/user: mike
+  name: train-model-ab12-script
+  namespace: default
